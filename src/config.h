@@ -2,7 +2,7 @@
 #define STEAM_IPV6_CDN_CONFIG_H
 
 #define PROG "steam_ipv6_cdn"
-#define VERSION "1.0.0"
+#define VERSION "2.0.0"
 
 #define LISTEN_IP "127.0.0.19"
 #define LISTEN_PORT 80

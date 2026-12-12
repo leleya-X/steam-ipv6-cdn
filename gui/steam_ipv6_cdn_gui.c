@@ -510,7 +510,7 @@ on_about (GSimpleAction *action, GVariant *param, gpointer data)
 	AdwAboutDialog *about = ADW_ABOUT_DIALOG (adw_about_dialog_new ());
 	adw_about_dialog_set_application_name (about, "Steam IPv6 CDN");
 	adw_about_dialog_set_application_icon (about, "applications-internet");
-	adw_about_dialog_set_version (about, "1.0.0");
+	adw_about_dialog_set_version (about, "2.0.0");
 	adw_about_dialog_set_developer_name (about, "leleya-X");
 	adw_about_dialog_set_website (about, "https://www.dogfight360.com/blog/");
 	adw_about_dialog_set_license_type (about, GTK_LICENSE_MIT_X11);
