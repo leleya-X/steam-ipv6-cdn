@@ -134,6 +134,18 @@ append_log (App *a, const char *line)
 
 	GtkTextMark *mark = gtk_text_buffer_create_mark (buf, NULL, &end, FALSE);
 	gtk_text_view_scroll_mark_onscreen (a->log, mark);
+
+	/* 双击启动时没有终端，留一份到文件里 */
+	gchar *dir = g_build_filename (g_get_user_cache_dir (), "steam-ipv6-cdn", NULL);
+	g_mkdir_with_parents (dir, 0755);
+	gchar *path = g_build_filename (dir, "gui.log", NULL);
+	FILE *f = fopen (path, "a");
+	if (f != NULL) {
+		fprintf (f, "%s\n", line);
+		fclose (f);
+	}
+	g_free (path);
+	g_free (dir);
 }
 
 static void
@@ -455,14 +467,22 @@ static void
 inject_service (App *a)
 {
 	gchar *cli = cli_path ();
-	const gchar *argv[] = { "pkexec", cli, "install-service", NULL };
+	gchar *pkexec = g_find_program_in_path ("pkexec");
+	if (pkexec == NULL) {
+		show_error (a, "找不到 pkexec");
+		g_free (cli);
+		return;
+	}
+	const gchar *argv[] = { pkexec, cli, "install-service", NULL };
 	GError *err = NULL;
 
 	GSubprocess *proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE |
 						    G_SUBPROCESS_FLAGS_STDERR_MERGE, &err);
+	g_free (pkexec);
 	g_free (cli);
 
 	if (proc == NULL) {
+		show_error (a, err != NULL ? err->message : "无法调用 pkexec");
 		append_log (a, err != NULL ? err->message : "无法调用 pkexec");
 		g_clear_error (&err);
 		return;
@@ -500,6 +520,7 @@ on_inject_done (GObject *source, GAsyncResult *res, gpointer data)
 			a->guard = FALSE;
 		}
 		set_state_text (a, "服务注入失败");
+		show_error (a, "服务注入失败，详情见日志");
 		return;
 	}
 
