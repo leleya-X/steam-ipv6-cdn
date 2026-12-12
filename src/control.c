@@ -5,6 +5,7 @@
 #include "state.h"
 #include "util.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +33,7 @@ static void *control_loop(void *arg)
     snprintf(sa.sun_path, sizeof sa.sun_path, "%s", CONTROL_SOCK);
 
     if (bind(lfd, (struct sockaddr *)&sa, sizeof sa) != 0 || listen(lfd, 8) != 0) {
-        log_warn("control socket 监听失败");
+        log_warn("control socket 监听失败: %s", strerror(errno));
         close(lfd);
         return NULL;
     }

@@ -22,10 +22,8 @@ static int g_cache_n = 0;
 static int g_rr = 0;
 static pthread_mutex_t g_dns_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int query_uncached(const char *host, char ips[][64], int max)
+static int parse_rr(const unsigned char *buf, int len, char ips[][64], int max)
 {
-    unsigned char buf[4096];
-    int len = res_query(host, C_IN, T_AAAA, buf, sizeof buf);
     if (len <= 0)
         return 0;
 
@@ -43,6 +41,45 @@ static int query_uncached(const char *host, char ips[][64], int max)
             inet_ntop(AF_INET6, ns_rr_rdata(rr), ips[n++], 64);
     }
     return n;
+}
+
+/* 本地 DNS 不返回 AAAA 时，直接问公共 DNS */
+static int query_public(const char *server, const char *host, char ips[][64], int max)
+{
+    struct __res_state st;
+    memset(&st, 0, sizeof st);
+    if (res_ninit(&st) != 0)
+        return 0;
+
+    st.nscount = 1;
+    memset(&st.nsaddr_list[0], 0, sizeof st.nsaddr_list[0]);
+    st.nsaddr_list[0].sin_family = AF_INET;
+    st.nsaddr_list[0].sin_port = htons(53);
+    inet_pton(AF_INET, server, &st.nsaddr_list[0].sin_addr);
+
+    unsigned char buf[4096];
+    int len = res_nquery(&st, host, C_IN, T_AAAA, buf, sizeof buf);
+    int n = parse_rr(buf, len, ips, max);
+
+    res_nclose(&st);
+    return n;
+}
+
+static int query_uncached(const char *host, char ips[][64], int max)
+{
+    unsigned char buf[4096];
+    int len = res_query(host, C_IN, T_AAAA, buf, sizeof buf);
+    int n = parse_rr(buf, len, ips, max);
+    if (n > 0)
+        return n;
+
+    static const char *fallback[] = { "223.5.5.5", "119.29.29.29" };
+    for (int i = 0; i < 2; i++) {
+        n = query_public(fallback[i], host, ips, max);
+        if (n > 0)
+            return n;
+    }
+    return 0;
 }
 
 int dns_lookup(const char *host, char ips[][64], int max)
