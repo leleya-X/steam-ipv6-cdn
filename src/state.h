@@ -15,6 +15,7 @@ typedef struct session {
     struct session *next;
 } session_t;
 
+extern volatile double g_last_rate;
 extern volatile int g_intercepted;
 extern volatile long long g_total_down;
 extern volatile int g_active;

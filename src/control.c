@@ -65,7 +65,7 @@ static void *control_loop(void *arg)
                     long long total;
                     state_snapshot(&active, &total);
                     char b[32];
-                    fmt_bytes(total, b, sizeof b);
+                    fmt_rate(g_last_rate, b, sizeof b);
                     snprintf(out, sizeof out, "state on rate=%s conn=%d\n", b, active);
                 } else {
                     snprintf(out, sizeof out, "state off\n");

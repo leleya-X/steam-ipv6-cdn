@@ -38,6 +38,7 @@ static void *display_loop(void *arg)
 
         double rate = (double)(total - last) / 0.5;
         last = total;
+        g_last_rate = rate;
         printed = 1;
 
         char rbuf[32], tbuf[32];

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+volatile double g_last_rate = 0;
 volatile int g_intercepted = 0;
 volatile long long g_total_down = 0;
 volatile int g_active = 0;
@@ -46,7 +47,7 @@ void state_snapshot(int *active, long long *total)
 {
     pthread_mutex_lock(&g_lock);
     *active = g_active;
-    long long t = 0;
+    long long t = g_total_down;
     for (session_t *s = g_sessions; s; s = s->next)
         t += s->down;
     *total = t;

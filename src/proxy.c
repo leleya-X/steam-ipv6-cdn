@@ -50,7 +50,7 @@ static int connect_v6(const char *ip, int timeout)
     return fd;
 }
 
-static int copy_body(int cfd, int ufd, long long *sent, long long total)
+static int copy_body(int cfd, int ufd, session_t *s, long long *sent, long long total)
 {
     char buf[32768];
     long long left = total;
@@ -66,6 +66,10 @@ static int copy_body(int cfd, int ufd, long long *sent, long long total)
             return -1;
         *sent += r;
         left -= r;
+
+        pthread_mutex_lock(&g_lock);
+        s->down = *sent;
+        pthread_mutex_unlock(&g_lock);
     }
     return 0;
 }
@@ -193,7 +197,7 @@ static void *handle_conn(void *arg)
             break;
         }
 
-        if (copy_body(cfd, ufd, &sent, total) == 0) {
+        if (copy_body(cfd, ufd, s, &sent, total) == 0) {
             close(ufd);
             ok = 1;
             pthread_mutex_lock(&g_lock);
