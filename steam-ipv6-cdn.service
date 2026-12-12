@@ -8,6 +8,7 @@ Type=simple
 RuntimeDirectory=steam-ipv6-cdn
 RuntimeDirectoryMode=0777
 ExecStart=/usr/bin/steam_ipv6_cdn serve
+ExecStopPost=/usr/bin/steam_ipv6_cdn hosts off
 TimeoutStopSec=5
 Restart=always
 RestartSec=2

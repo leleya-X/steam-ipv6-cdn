@@ -11,4 +11,6 @@ post_upgrade() {
 
 pre_remove() {
     systemctl disable --now steam-ipv6-cdn.service 2>/dev/null || true
+    # 兜底：ExecStopPost 没跑成时也要把 hosts 还回去
+    /usr/bin/steam_ipv6_cdn hosts off 2>/dev/null || true
 }
