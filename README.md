@@ -53,6 +53,26 @@ cd packaging
 makepkg -si
 ```
 
+## AppImage
+
+不装包也能先试 GUI：
+
+```bash
+./packaging/appimage/build.sh
+./dist/steam-ipv6-cdn-x86_64.AppImage
+```
+
+产物 `dist/steam-ipv6-cdn-x86_64.AppImage` 自带 CLI 和 GUI，不依赖发行版包管理器（GUI 仍用宿主机的 GTK4 / libadwaita）。
+
+同一份 AppImage 也是 CLI：
+
+```bash
+./steam-ipv6-cdn-x86_64.AppImage list
+./steam-ipv6-cdn-x86_64.AppImage check
+```
+
+AppImage 里不含 systemd unit，转发服务仍然要装 `steam-ipv6-cdn` 包（或用 root 直接跑 `serve`）。
+
 ## 使用
 
 ```bash

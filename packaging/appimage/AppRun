@@ -1,0 +1,16 @@
+#!/bin/sh
+# AppImage 入口：不带参数启动 GUI，带子命令时交给 CLI
+HERE="$(dirname "$(readlink -f "$0")")"
+BIN="$HERE/usr/bin"
+
+case "${1:-}" in
+    serve|list|check|hosts)
+        exec "$BIN/steam_ipv6_cdn" "$@"
+        ;;
+    --help|-h|--version|-V)
+        exec "$BIN/steam_ipv6_cdn" "$@"
+        ;;
+    *)
+        exec "$BIN/steam-ipv6-cdn-gui" "$@"
+        ;;
+esac

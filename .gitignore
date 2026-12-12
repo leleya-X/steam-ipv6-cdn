@@ -6,5 +6,6 @@
 /packaging/pkg/
 /packaging/*.pkg.tar.zst
 /packaging/*.tar.gz
+/dist/
 .gocache/
 .gotmp/
