@@ -71,7 +71,10 @@ makepkg -si
 ./steam-ipv6-cdn-x86_64.AppImage check
 ```
 
-AppImage 里不含 systemd unit，转发服务仍然要装 `steam-ipv6-cdn` 包（或用 root 直接跑 `serve`）。
+AppImage 里不含 systemd unit：
+
+- 打开「应用服务」时如果系统没有 unit，会用 `pkexec` 把 CLI 装到 `/usr/local/bin/steam_ipv6_cdn`、写入 `/etc/systemd/system/steam-ipv6-cdn.service`，然后 `daemon-reload` + `enable --now`。
+- 系统连 systemd 都没有时，退回直接由 GUI 拉起 `serve`（`pkexec` 一次），首选项整体置灰并提示「未找到 systemd，无法调整服务属性」。
 
 ## 使用
 

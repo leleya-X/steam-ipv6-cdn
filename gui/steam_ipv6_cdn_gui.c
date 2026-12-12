@@ -34,6 +34,9 @@ typedef struct {
 	gboolean auto_stop;
 	gboolean enabled;
 	gboolean show_log;
+	gboolean has_systemd;
+	GSubprocess *fallback_proc;
+	guint fallback_tries;
 	AdwSwitchRow *enable_row;
 	GtkWidget *log_group;
 } App;
@@ -41,6 +44,7 @@ typedef struct {
 static App *state;
 
 static gboolean poll_state (gpointer data);
+static gchar *cli_path (void);
 
 static gchar *
 config_path (void)
@@ -188,6 +192,12 @@ poll_state (gpointer data)
 	char buf[256];
 
 	if (!service_cmd ("status\n", buf, sizeof buf)) {
+		if (!a->has_systemd) {
+			set_state_text (a, a->fallback_proc != NULL ? "启动中…" : "服务未运行");
+			set_switch_enabled (a, TRUE);
+			sync_switch (a, FALSE);
+			return G_SOURCE_CONTINUE;
+		}
 		a->enabled = service_enabled ();
 		if (!a->enabled) {
 			set_state_text (a, "服务尚未启用，请到首选项启用");
@@ -235,6 +245,66 @@ poll_state (gpointer data)
 
 
 
+static gboolean
+fallback_ready (gpointer data)
+{
+	App *a = data;
+	char buf[128];
+
+	if (service_cmd ("status\n", buf, sizeof buf)) {
+		service_cmd ("on\n", buf, sizeof buf);
+		a->fallback_tries = 0;
+		poll_state (a);
+		return G_SOURCE_REMOVE;
+	}
+
+	if (++a->fallback_tries > 20) {
+		a->fallback_tries = 0;
+		show_error (a, "serve 没有起来，看看日志");
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static void
+start_fallback (App *a)
+{
+	if (a->fallback_proc != NULL)
+		return;
+
+	gchar *cli = cli_path ();
+	gchar *cmd = g_strdup_printf ("exec '%s' serve", cli);
+	const gchar *argv[] = { "pkexec", "sh", "-c", cmd, NULL };
+	GError *err = NULL;
+
+	a->fallback_proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+						     G_SUBPROCESS_FLAGS_STDERR_MERGE, &err);
+	g_free (cli);
+	g_free (cmd);
+
+	if (a->fallback_proc == NULL) {
+		append_log (a, err != NULL ? err->message : "无法启动 serve");
+		g_clear_error (&err);
+		return;
+	}
+
+	set_state_text (a, "启动中…");
+	a->fallback_tries = 0;
+	g_timeout_add (500, fallback_ready, a);
+}
+
+static void
+stop_fallback (App *a)
+{
+	if (a->fallback_proc == NULL)
+		return;
+
+	char buf[64];
+	service_cmd ("off\n", buf, sizeof buf);
+	g_subprocess_send_signal (a->fallback_proc, SIGTERM);
+	g_clear_object (&a->fallback_proc);
+}
+
 static void
 on_switch (GtkSwitch *sw, GParamSpec *pspec, gpointer data)
 {
@@ -245,6 +315,15 @@ on_switch (GtkSwitch *sw, GParamSpec *pspec, gpointer data)
 		return;
 
 	gboolean on = gtk_switch_get_active (sw);
+
+	if (!a->has_systemd) {
+		if (on)
+			start_fallback (a);
+		else
+			stop_fallback (a);
+		return;
+	}
+
 	char buf[64];
 	if (!service_cmd (on ? "on\n" : "off\n", buf, sizeof buf))
 		show_error (a, "服务没有响应（control.sock 连不上）");
@@ -334,6 +413,136 @@ on_check_on_start_changed (AdwSwitchRow *row, GParamSpec *pspec, gpointer data)
 
 
 
+/* 没有 systemd 时退回直接跑 serve */
+static gboolean
+has_systemd (void)
+{
+	return g_file_test ("/run/systemd/system", G_FILE_TEST_IS_DIR) &&
+	       g_find_program_in_path ("systemctl") != NULL;
+}
+
+/* 包安装的 unit 在 /usr/lib，AppImage 场景没有 unit 时按下面这份注入 */
+static gboolean
+unit_exists (void)
+{
+	return g_file_test ("/usr/lib/systemd/system/steam-ipv6-cdn.service", G_FILE_TEST_EXISTS) ||
+	       g_file_test ("/lib/systemd/system/steam-ipv6-cdn.service", G_FILE_TEST_EXISTS) ||
+	       g_file_test ("/etc/systemd/system/steam-ipv6-cdn.service", G_FILE_TEST_EXISTS);
+}
+
+/* GUI 旁边就是 CLI（AppImage 里两个二进制在同一目录） */
+static gchar *
+cli_path (void)
+{
+	char exe[4096];
+	ssize_t n = readlink ("/proc/self/exe", exe, sizeof exe - 1);
+	if (n > 0) {
+		exe[n] = '\0';
+		gchar *dir = g_path_get_dirname (exe);
+		gchar *cand = g_build_filename (dir, "steam_ipv6_cdn", NULL);
+		g_free (dir);
+		if (g_file_test (cand, G_FILE_TEST_IS_EXECUTABLE))
+			return cand;
+		g_free (cand);
+	}
+	return g_strdup ("/usr/bin/steam_ipv6_cdn");
+}
+
+static const char *unit_template =
+	"[Unit]\n"
+	"Description=Steam IPv6 CDN redirect\n"
+	"After=network-online.target\n"
+	"Wants=network-online.target\n"
+	"\n"
+	"[Service]\n"
+	"Type=simple\n"
+	"RuntimeDirectory=steam-ipv6-cdn\n"
+	"RuntimeDirectoryMode=0777\n"
+	"ExecStart=/usr/local/bin/steam_ipv6_cdn serve\n"
+	"TimeoutStopSec=5\n"
+	"Restart=always\n"
+	"RestartSec=2\n"
+	"\n"
+	"[Install]\n"
+	"WantedBy=multi-user.target\n";
+
+static void
+on_inject_done (GObject *source, GAsyncResult *res, gpointer data)
+{
+	App *a = data;
+	GError *err = NULL;
+	GBytes *out = NULL;
+	gboolean ok = g_subprocess_communicate_finish (G_SUBPROCESS (source), res, &out, NULL, &err);
+	if (ok && !g_subprocess_get_successful (G_SUBPROCESS (source)))
+		ok = FALSE;
+
+	if (out != NULL) {
+		gsize len = 0;
+		const char *text = g_bytes_get_data (out, &len);
+		if (text != NULL && len > 0)
+			append_log (a, text);
+		g_bytes_unref (out);
+	}
+	g_clear_error (&err);
+	g_object_unref (source);
+
+	if (!ok) {
+		a->ui_state = 0;
+		a->enabled = FALSE;
+		if (a->enable_row != NULL) {
+			a->guard = TRUE;
+			adw_switch_row_set_active (a->enable_row, FALSE);
+			a->guard = FALSE;
+		}
+		set_state_text (a, "服务注入失败");
+		return;
+	}
+
+	append_log (a, "已注入 steam-ipv6-cdn.service 并启用");
+	poll_state (a);
+}
+
+/* 没有 unit 时：把 CLI 放到 /usr/local/bin，写 unit，enable --now */
+static void
+inject_service (App *a)
+{
+	gchar *cli = cli_path ();
+	gchar *tmp = g_strdup ("/tmp/steam-ipv6-cdn.XXXXXX");
+	int fd = g_mkstemp (tmp);
+	if (fd < 0) {
+		g_free (cli);
+		g_free (tmp);
+		return;
+	}
+	(void)!write (fd, unit_template, strlen (unit_template));
+	close (fd);
+
+	gchar *script = g_strdup_printf (
+		"install -Dm755 '%s' /usr/local/bin/steam_ipv6_cdn && "
+		"install -Dm644 '%s' /etc/systemd/system/steam-ipv6-cdn.service && "
+		"systemctl daemon-reload && "
+		"systemctl enable --now steam-ipv6-cdn.service; "
+		"rc=$?; rm -f '%s'; exit $rc",
+		cli, tmp, tmp);
+
+	g_free (cli);
+
+	GError *err = NULL;
+	const gchar *argv[] = { "pkexec", "sh", "-c", script, NULL };
+	GSubprocess *proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+						    G_SUBPROCESS_FLAGS_STDERR_MERGE, &err);
+	g_free (script);
+	g_free (tmp);
+
+	if (proc == NULL) {
+		append_log (a, err != NULL ? err->message : "无法调用 pkexec");
+		g_clear_error (&err);
+		return;
+	}
+	set_state_text (a, "正在注入服务…");
+	g_subprocess_communicate_async (proc, NULL, NULL, on_inject_done, a);
+}
+
 static void
 on_enable_done (GObject *source, GAsyncResult *res, gpointer data)
 {
@@ -368,6 +577,12 @@ on_enable_toggled (AdwSwitchRow *row, GParamSpec *pspec, gpointer data)
 		return;
 
 	gboolean on = adw_switch_row_get_active (row);
+
+	if (on && !unit_exists ()) {
+		inject_service (a);
+		return;
+	}
+
 	const gchar *argv[] = { "pkexec", "systemctl", on ? "enable" : "disable",
 			       "--now", "steam-ipv6-cdn", NULL };
 	GError *err = NULL;
@@ -496,6 +711,21 @@ on_preferences (GSimpleAction *action, GVariant *param, gpointer data)
 
 	adw_preferences_page_add (page, log_group);
 
+	if (!a->has_systemd) {
+		gtk_widget_set_sensitive (GTK_WIDGET (group), FALSE);
+		gtk_widget_set_sensitive (GTK_WIDGET (service_group), FALSE);
+		gtk_widget_set_sensitive (GTK_WIDGET (behavior), FALSE);
+		gtk_widget_set_sensitive (GTK_WIDGET (log_group), FALSE);
+
+		AdwPreferencesGroup *warn_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+		AdwActionRow *warn = ADW_ACTION_ROW (adw_action_row_new ());
+		adw_preferences_row_set_title (ADW_PREFERENCES_ROW (warn), "未找到 systemd");
+		adw_action_row_set_subtitle (ADW_ACTION_ROW (warn),
+					     "无法调整服务属性，界面已禁用");
+		adw_preferences_group_add (warn_group, GTK_WIDGET (warn));
+		adw_preferences_page_add (page, warn_group);
+	}
+
 	adw_preferences_dialog_add (dlg, page);
 	adw_dialog_present (ADW_DIALOG (dlg), GTK_WIDGET (a->window));
 }
@@ -549,6 +779,7 @@ on_activate (GtkApplication *app, gpointer data)
 	}
 
 	config_load (a);
+	a->has_systemd = has_systemd ();
 	g_action_map_add_action_entries (G_ACTION_MAP (app), app_entries,
 					 G_N_ELEMENTS (app_entries), a);
 
