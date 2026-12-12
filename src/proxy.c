@@ -252,8 +252,15 @@ int proxy_run(int port)
         return 1;
     }
 
-    signal(SIGTERM, on_signal);
-    signal(SIGINT, on_signal);
+    /* 不用 signal()：它带 SA_RESTART，accept 不会被 SIGTERM 打断，
+       服务不退出，systemd 只能等超时后 SIGKILL。 */
+    struct sigaction sa_term;
+    memset(&sa_term, 0, sizeof sa_term);
+    sa_term.sa_handler = on_signal;
+    sigemptyset(&sa_term.sa_mask);
+    sa_term.sa_flags = 0;
+    sigaction(SIGTERM, &sa_term, NULL);
+    sigaction(SIGINT, &sa_term, NULL);
     signal(SIGPIPE, SIG_IGN);
 
     while (!g_stop) {
