@@ -1,0 +1,9 @@
+# 构建产物
+/steam_ipv6_cdn
+/steam_ipv6_cdn_gui
+/packaging/src/
+/packaging/pkg/
+/packaging/*.pkg.tar.zst
+/packaging/*.tar.gz
+.gocache/
+.gotmp/

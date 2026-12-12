@@ -1,0 +1,15 @@
+[Unit]
+Description=Steam IPv6 CDN redirect
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+RuntimeDirectory=steam-ipv6-cdn
+RuntimeDirectoryMode=0777
+ExecStart=/usr/bin/steam_ipv6_cdn serve
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

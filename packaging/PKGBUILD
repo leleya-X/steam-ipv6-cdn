@@ -1,0 +1,45 @@
+# Maintainer: leleya-X <leleya-x@users.noreply.github.com>
+pkgname=steam-ipv6-cdn
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Force Steam downloads over IPv6 by redirecting its CDN hosts"
+arch=('x86_64' 'aarch64')
+url="https://github.com/leleya-X/steam-ipv6-cdn"
+license=('MIT')
+depends=('glibc' 'gtk4' 'libadwaita' 'polkit')
+makedepends=('go' 'gcc' 'pkgconf')
+install=steam-ipv6-cdn.install
+source=("git+${url}.git")
+sha256sums=('SKIP')
+
+build() {
+	if [[ -d "$srcdir/$pkgname" ]]; then
+		cd "$srcdir/$pkgname"
+	else
+		cd "$srcdir/$pkgname-$pkgver"
+	fi
+
+	export CGO_ENABLED=0
+	export GOCACHE="$srcdir/gocache"
+	export GOPATH="$srcdir/gopath"
+	go build -trimpath -ldflags="-s -w" -o steam_ipv6_cdn .
+
+	gcc -O2 -o steam_ipv6_cdn_gui gui/steam_ipv6_cdn_gui.c \
+		$(pkg-config --cflags --libs libadwaita-1)
+}
+
+package() {
+	if [[ -d "$srcdir/$pkgname" ]]; then
+		cd "$srcdir/$pkgname"
+	else
+		cd "$srcdir/$pkgname-$pkgver"
+	fi
+
+	install -Dm755 steam_ipv6_cdn "$pkgdir/usr/bin/steam_ipv6_cdn"
+	install -Dm755 steam_ipv6_cdn_gui "$pkgdir/usr/bin/steam-ipv6-cdn-gui"
+	install -Dm644 gui/steam-ipv6-cdn-gui.desktop \
+		"$pkgdir/usr/share/applications/steam-ipv6-cdn-gui.desktop"
+	install -Dm644 steam-ipv6-cdn.service \
+		"$pkgdir/usr/lib/systemd/system/steam-ipv6-cdn.service"
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

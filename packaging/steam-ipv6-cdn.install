@@ -1,0 +1,14 @@
+post_install() {
+    systemctl daemon-reload
+    systemctl enable --now steam-ipv6-cdn.service
+}
+
+post_upgrade() {
+    systemctl daemon-reload
+    systemctl enable --now steam-ipv6-cdn.service
+    systemctl restart steam-ipv6-cdn.service
+}
+
+pre_remove() {
+    systemctl disable --now steam-ipv6-cdn.service 2>/dev/null || true
+}

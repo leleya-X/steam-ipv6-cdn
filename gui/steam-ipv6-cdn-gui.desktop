@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Steam IPv6 CDN
+GenericName=Steam IPv6 Download Redirect
+Comment=Force Steam downloads over IPv6
+Exec=steam-ipv6-cdn-gui
+Icon=applications-internet
+Terminal=false
+Categories=Network;Settings;
+Keywords=steam;ipv6;cdn;download;
+StartupNotify=true
