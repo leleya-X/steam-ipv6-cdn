@@ -775,10 +775,10 @@ on_about (GSimpleAction *action, GVariant *param, gpointer data)
 	adw_about_dialog_set_application_icon (about, "applications-internet");
 	adw_about_dialog_set_version (about, "2.0.0");
 	adw_about_dialog_set_developer_name (about, "leleya-X");
-	adw_about_dialog_set_website (about, "https://www.dogfight360.com/blog/");
+	adw_about_dialog_set_website (about, "https://github.com/leleya-X/steam-ipv6-cdn");
 	adw_about_dialog_set_license_type (about, GTK_LICENSE_MIT_X11);
 	adw_about_dialog_set_developers (about, (const char *[]) { "leleya-X", NULL });
-	adw_about_dialog_set_issue_url (about, "https://www.dogfight360.com/blog/");
+	adw_about_dialog_set_issue_url (about, "https://github.com/leleya-X/steam-ipv6-cdn/issues");
 	adw_dialog_present (ADW_DIALOG (about), GTK_WIDGET (a->window));
 }
 
@@ -895,7 +895,7 @@ int
 main (int argc, char **argv)
 {
 	state = g_new0 (App, 1);
-	state->app = adw_application_new ("org.dogfight360.steamipv6", G_APPLICATION_DEFAULT_FLAGS);
+	state->app = adw_application_new ("org.leleya.steamipv6", G_APPLICATION_DEFAULT_FLAGS);
 	g_signal_connect (state->app, "activate", G_CALLBACK (on_activate), NULL);
 
 	int status = g_application_run (G_APPLICATION (state->app), argc, argv);
