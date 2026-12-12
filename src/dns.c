@@ -5,6 +5,10 @@
 #include <arpa/inet.h>
 #include <arpa/nameser.h>
 #include <pthread.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <unistd.h>
 #include <resolv.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,26 +47,82 @@ static int parse_rr(const unsigned char *buf, int len, char ips[][64], int max)
     return n;
 }
 
-/* 本地 DNS 不返回 AAAA 时，直接问公共 DNS */
-static int query_public(const char *server, const char *host, char ips[][64], int max)
+/* 本地 DNS 不给 AAAA 时，用 IPv6 直连公共 DNS 再问一次 */
+static int build_query(const char *host, unsigned char *buf, int *len, unsigned short *id)
 {
-    struct __res_state st;
-    memset(&st, 0, sizeof st);
-    if (res_ninit(&st) != 0)
+    static unsigned short seq = 0;
+    *id = ++seq;
+
+    int p = 0;
+    buf[p++] = (unsigned char)(*id >> 8);
+    buf[p++] = (unsigned char)(*id & 0xff);
+    buf[p++] = 0x01;
+    buf[p++] = 0x00;
+    buf[p++] = 0;
+    buf[p++] = 1;
+    for (int i = 0; i < 6; i++)
+        buf[p++] = 0;
+
+    const char *s = host;
+    while (*s) {
+        const char *dot = strchr(s, '.');
+        size_t n = dot ? (size_t)(dot - s) : strlen(s);
+        if (n == 0 || n > 63)
+            return -1;
+        buf[p++] = (unsigned char)n;
+        memcpy(buf + p, s, n);
+        p += (int)n;
+        if (!dot)
+            break;
+        s = dot + 1;
+    }
+    buf[p++] = 0;
+    buf[p++] = 0;
+    buf[p++] = 28;
+    buf[p++] = 0;
+    buf[p++] = 1;
+
+    *len = p;
+    return 0;
+}
+
+static int query_public_v6(const char *server, const char *host, char ips[][64], int max)
+{
+    unsigned char q[512];
+    int qlen = 0;
+    unsigned short id = 0;
+    if (build_query(host, q, &qlen, &id) != 0)
         return 0;
 
-    st.nscount = 1;
-    memset(&st.nsaddr_list[0], 0, sizeof st.nsaddr_list[0]);
-    st.nsaddr_list[0].sin_family = AF_INET;
-    st.nsaddr_list[0].sin_port = htons(53);
-    inet_pton(AF_INET, server, &st.nsaddr_list[0].sin_addr);
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    if (fd < 0)
+        return 0;
 
-    unsigned char buf[4096];
-    int len = res_nquery(&st, host, C_IN, T_AAAA, buf, sizeof buf);
-    int n = parse_rr(buf, len, ips, max);
+    struct timeval tv = { 2, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 
-    res_nclose(&st);
-    return n;
+    struct sockaddr_in6 sa = { 0 };
+    sa.sin6_family = AF_INET6;
+    sa.sin6_port = htons(53);
+    if (inet_pton(AF_INET6, server, &sa.sin6_addr) != 1) {
+        close(fd);
+        return 0;
+    }
+
+    if (sendto(fd, q, qlen, 0, (struct sockaddr *)&sa, sizeof sa) != qlen) {
+        close(fd);
+        return 0;
+    }
+
+    unsigned char resp[4096];
+    int rn = (int)recv(fd, resp, sizeof resp, 0);
+    close(fd);
+    if (rn <= 0)
+        return 0;
+    if (((resp[0] << 8) | resp[1]) != id)
+        return 0;
+
+    return parse_rr(resp, rn, ips, max);
 }
 
 static int query_uncached(const char *host, char ips[][64], int max)
@@ -73,9 +133,9 @@ static int query_uncached(const char *host, char ips[][64], int max)
     if (n > 0)
         return n;
 
-    static const char *fallback[] = { "223.5.5.5", "119.29.29.29" };
+    static const char *fallback[] = { "2400:3200::1", "2402:4e00::" };
     for (int i = 0; i < 2; i++) {
-        n = query_public(fallback[i], host, ips, max);
+        n = query_public_v6(fallback[i], host, ips, max);
         if (n > 0)
             return n;
     }
