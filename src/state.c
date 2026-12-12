@@ -9,6 +9,7 @@ volatile int g_intercepted = 0;
 volatile long long g_total_down = 0;
 volatile int g_active = 0;
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 session_t *g_sessions = NULL;
 
 session_t *state_session_add(const char *host)
@@ -25,6 +26,7 @@ session_t *state_session_add(const char *host)
     s->next = g_sessions;
     g_sessions = s;
     g_active++;
+    pthread_cond_signal(&g_cond);
     pthread_mutex_unlock(&g_lock);
     return s;
 }
@@ -41,6 +43,14 @@ void state_session_remove(session_t *s)
     g_total_down += s->down;
     pthread_mutex_unlock(&g_lock);
     free(s);
+}
+
+void state_wait_active(void)
+{
+    pthread_mutex_lock(&g_lock);
+    while (g_active == 0)
+        pthread_cond_wait(&g_cond, &g_lock);
+    pthread_mutex_unlock(&g_lock);
 }
 
 void state_snapshot(int *active, long long *total)

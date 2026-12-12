@@ -20,10 +20,14 @@ extern volatile int g_intercepted;
 extern volatile long long g_total_down;
 extern volatile int g_active;
 extern pthread_mutex_t g_lock;
+extern pthread_cond_t g_cond;
 extern session_t *g_sessions;
 
 session_t *state_session_add(const char *host);
 void state_session_remove(session_t *s);
 void state_snapshot(int *active, long long *total);
+
+/* 没有活跃连接时阻塞在条件变量上，零唤醒 */
+void state_wait_active(void);
 
 #endif
