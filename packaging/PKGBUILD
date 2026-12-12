@@ -1,7 +1,7 @@
 # Maintainer: leleya-X <leleya-x@users.noreply.github.com>
 pkgname=steam-ipv6-cdn
 pkgver=2.0.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Force Steam downloads over IPv6 by redirecting its CDN hosts"
 arch=('x86_64' 'aarch64')
 url="https://github.com/leleya-X/steam-ipv6-cdn"

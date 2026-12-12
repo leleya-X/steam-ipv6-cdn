@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -146,6 +147,86 @@ static int cmd_hosts(const char *action)
     return 2;
 }
 
+static const char *unit_text =
+    "[Unit]\n"
+    "Description=Steam IPv6 CDN redirect\n"
+    "After=network-online.target\n"
+    "Wants=network-online.target\n"
+    "\n"
+    "[Service]\n"
+    "Type=simple\n"
+    "RuntimeDirectory=steam-ipv6-cdn\n"
+    "RuntimeDirectoryMode=0777\n"
+    "ExecStart=/usr/local/bin/steam_ipv6_cdn serve\n"
+    "ExecStopPost=/usr/local/bin/steam_ipv6_cdn hosts off\n"
+    "TimeoutStopSec=5\n"
+    "Restart=always\n"
+    "RestartSec=2\n"
+    "\n"
+    "[Install]\n"
+    "WantedBy=multi-user.target\n";
+
+static int copy_self(const char *dst)
+{
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0)
+        return -1;
+    exe[n] = '\0';
+
+    FILE *in = fopen(exe, "rb");
+    if (!in)
+        return -1;
+    FILE *out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+
+    char buf[65536];
+    size_t r;
+    while ((r = fread(buf, 1, sizeof buf, in)) > 0)
+        fwrite(buf, 1, r, out);
+
+    fclose(in);
+    fclose(out);
+    chmod(dst, 0755);
+    return 0;
+}
+
+/* 由 GUI 通过 pkexec 调用：装 CLI 到 /usr/local/bin，写 unit 并启用 */
+static int cmd_install_service(void)
+{
+    if (geteuid() != 0) {
+        fprintf(stderr, "%s: error: 需要 root，请用 pkexec 调用\n", PROG);
+        return 1;
+    }
+
+    if (copy_self("/usr/local/bin/steam_ipv6_cdn") != 0) {
+        fprintf(stderr, "%s: error: 复制 CLI 失败\n", PROG);
+        return 1;
+    }
+
+    FILE *f = fopen("/etc/systemd/system/steam-ipv6-cdn.service", "w");
+    if (!f) {
+        fprintf(stderr, "%s: error: 写 unit 失败\n", PROG);
+        return 1;
+    }
+    fputs(unit_text, f);
+    fclose(f);
+
+    int rc = system("systemctl daemon-reload");
+    if (rc != 0)
+        return 1;
+    rc = system("systemctl enable --now steam-ipv6-cdn.service");
+    if (rc != 0)
+        return 1;
+
+    printf("installed /usr/local/bin/steam_ipv6_cdn\n");
+    printf("enabled steam-ipv6-cdn.service\n");
+    return 0;
+}
+
 static int cmd_serve(int port)
 {
     if (control_start() != 0) {
@@ -196,6 +277,8 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "serve") == 0)
         return cmd_serve(port);
+    if (strcmp(cmd, "install-service") == 0)
+        return cmd_install_service();
 
     fprintf(stderr, "%s: error: unknown command \"%s\"\n", PROG, cmd);
     fprintf(stderr, "Try '%s --help' for more information.\n", PROG);

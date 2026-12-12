@@ -4,7 +4,7 @@ HERE="$(dirname "$(readlink -f "$0")")"
 BIN="$HERE/usr/bin"
 
 case "${1:-}" in
-    serve|list|check|hosts)
+    serve|list|check|hosts|install-service)
         exec "$BIN/steam_ipv6_cdn" "$@"
         ;;
     --help|-h|--version|-V)

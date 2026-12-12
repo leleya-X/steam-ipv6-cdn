@@ -448,23 +448,28 @@ cli_path (void)
 	return g_strdup ("/usr/bin/steam_ipv6_cdn");
 }
 
-static const char *unit_template =
-	"[Unit]\n"
-	"Description=Steam IPv6 CDN redirect\n"
-	"After=network-online.target\n"
-	"Wants=network-online.target\n"
-	"\n"
-	"[Service]\n"
-	"Type=simple\n"
-	"RuntimeDirectory=steam-ipv6-cdn\n"
-	"RuntimeDirectoryMode=0777\n"
-	"ExecStart=/usr/local/bin/steam_ipv6_cdn serve\n"
-	"TimeoutStopSec=5\n"
-	"Restart=always\n"
-	"RestartSec=2\n"
-	"\n"
-	"[Install]\n"
-	"WantedBy=multi-user.target\n";
+static void on_inject_done (GObject *source, GAsyncResult *res, gpointer data);
+
+/* 注入交给 CLI 自己：pkexec <cli> install-service */
+static void
+inject_service (App *a)
+{
+	gchar *cli = cli_path ();
+	const gchar *argv[] = { "pkexec", cli, "install-service", NULL };
+	GError *err = NULL;
+
+	GSubprocess *proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+						    G_SUBPROCESS_FLAGS_STDERR_MERGE, &err);
+	g_free (cli);
+
+	if (proc == NULL) {
+		append_log (a, err != NULL ? err->message : "无法调用 pkexec");
+		g_clear_error (&err);
+		return;
+	}
+	set_state_text (a, "正在注入服务…");
+	g_subprocess_communicate_async (proc, NULL, NULL, on_inject_done, a);
+}
 
 static void
 on_inject_done (GObject *source, GAsyncResult *res, gpointer data)
@@ -503,45 +508,6 @@ on_inject_done (GObject *source, GAsyncResult *res, gpointer data)
 }
 
 /* 没有 unit 时：把 CLI 放到 /usr/local/bin，写 unit，enable --now */
-static void
-inject_service (App *a)
-{
-	gchar *cli = cli_path ();
-	gchar *tmp = g_strdup ("/tmp/steam-ipv6-cdn.XXXXXX");
-	int fd = g_mkstemp (tmp);
-	if (fd < 0) {
-		g_free (cli);
-		g_free (tmp);
-		return;
-	}
-	(void)!write (fd, unit_template, strlen (unit_template));
-	close (fd);
-
-	gchar *script = g_strdup_printf (
-		"install -Dm755 '%s' /usr/local/bin/steam_ipv6_cdn && "
-		"install -Dm644 '%s' /etc/systemd/system/steam-ipv6-cdn.service && "
-		"systemctl daemon-reload && "
-		"systemctl enable --now steam-ipv6-cdn.service; "
-		"rc=$?; rm -f '%s'; exit $rc",
-		cli, tmp, tmp);
-
-	g_free (cli);
-
-	GError *err = NULL;
-	const gchar *argv[] = { "pkexec", "sh", "-c", script, NULL };
-	GSubprocess *proc = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-						    G_SUBPROCESS_FLAGS_STDERR_MERGE, &err);
-	g_free (script);
-	g_free (tmp);
-
-	if (proc == NULL) {
-		append_log (a, err != NULL ? err->message : "无法调用 pkexec");
-		g_clear_error (&err);
-		return;
-	}
-	set_state_text (a, "正在注入服务…");
-	g_subprocess_communicate_async (proc, NULL, NULL, on_inject_done, a);
-}
 
 static void
 on_enable_done (GObject *source, GAsyncResult *res, gpointer data)

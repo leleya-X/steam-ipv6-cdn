@@ -1,7 +1,7 @@
 pkgbase = steam-ipv6-cdn
 	pkgdesc = Force Steam downloads over IPv6 by redirecting its CDN hosts
 	pkgver = 2.0.0
-	pkgrel = 7
+	pkgrel = 8
 	url = https://github.com/leleya-X/steam-ipv6-cdn
 	install = steam-ipv6-cdn.install
 	arch = x86_64
