@@ -36,6 +36,7 @@ typedef struct {
 	gboolean show_log;
 	gboolean has_systemd;
 	GSubprocess *fallback_proc;
+	gchar *staged_cli;
 	guint fallback_tries;
 	AdwSwitchRow *enable_row;
 	GtkWidget *log_group;
@@ -45,6 +46,8 @@ static App *state;
 
 static gboolean poll_state (gpointer data);
 static gchar *cli_path (void);
+static gchar *stage_cli (void);
+static void on_inject_done (GObject *source, GAsyncResult *res, gpointer data);
 
 static gchar *
 config_path (void)
@@ -463,16 +466,54 @@ cli_path (void)
 static void on_inject_done (GObject *source, GAsyncResult *res, gpointer data);
 
 /* 注入交给 CLI 自己：pkexec <cli> install-service */
+/* AppImage 用 FUSE 挂在 /tmp/.mount_xxx，root 读不了；先拷一份到 /tmp */
+static gchar *
+stage_cli (void)
+{
+	gchar *cli = cli_path ();
+	gchar *data = NULL;
+	gsize len = 0;
+
+	if (!g_file_get_contents (cli, &data, &len, NULL)) {
+		g_free (cli);
+		return NULL;
+	}
+	g_free (cli);
+
+	gchar *tmpl = g_strdup ("/tmp/steam-ipv6-cdn.XXXXXX");
+	int fd = g_mkstemp (tmpl);
+	if (fd < 0) {
+		g_free (data);
+		g_free (tmpl);
+		return NULL;
+	}
+
+	gboolean ok = write (fd, data, len) == (ssize_t)len;
+	fchmod (fd, 0755);
+	close (fd);
+	g_free (data);
+
+	if (!ok) {
+		unlink (tmpl);
+		g_free (tmpl);
+		return NULL;
+	}
+	return tmpl;
+}
+
 static void
 inject_service (App *a)
 {
-	gchar *cli = cli_path ();
+	gchar *cli = stage_cli ();
 	gchar *pkexec = g_find_program_in_path ("pkexec");
-	if (pkexec == NULL) {
-		show_error (a, "找不到 pkexec");
+	if (pkexec == NULL || cli == NULL) {
+		show_error (a, pkexec == NULL ? "找不到 pkexec" : "无法准备安装文件");
+		g_free (pkexec);
 		g_free (cli);
 		return;
 	}
+	g_clear_pointer (&a->staged_cli, g_free);
+	a->staged_cli = g_strdup (cli);
 	const gchar *argv[] = { pkexec, cli, "install-service", NULL };
 	GError *err = NULL;
 
@@ -510,6 +551,11 @@ on_inject_done (GObject *source, GAsyncResult *res, gpointer data)
 	}
 	g_clear_error (&err);
 	g_object_unref (source);
+
+	if (a->staged_cli != NULL) {
+		unlink (a->staged_cli);
+		g_clear_pointer (&a->staged_cli, g_free);
+	}
 
 	if (!ok) {
 		a->ui_state = 0;
