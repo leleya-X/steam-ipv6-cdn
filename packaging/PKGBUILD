@@ -7,33 +7,30 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/leleya-X/steam-ipv6-cdn"
 license=('MIT')
 depends=('glibc' 'gtk4' 'libadwaita' 'polkit')
-makedepends=('go' 'gcc' 'pkgconf')
+makedepends=('gcc' 'pkgconf' 'make')
 install=steam-ipv6-cdn.install
 source=("git+${url}.git")
 sha256sums=('SKIP')
 
-build() {
+_srcdir() {
 	if [[ -d "$srcdir/$pkgname" ]]; then
-		cd "$srcdir/$pkgname"
+		echo "$srcdir/$pkgname"
 	else
-		cd "$srcdir/$pkgname-$pkgver"
+		echo "$srcdir/$pkgname-$pkgver"
 	fi
+}
 
-	export CGO_ENABLED=0
-	export GOCACHE="$srcdir/gocache"
-	export GOPATH="$srcdir/gopath"
-	go build -trimpath -ldflags="-s -w" -o steam_ipv6_cdn .
+build() {
+	cd "$(_srcdir)"
 
-	gcc -O2 -o steam_ipv6_cdn_gui gui/steam_ipv6_cdn_gui.c \
+	make CFLAGS="$CFLAGS"
+
+	gcc $CFLAGS -o steam_ipv6_cdn_gui gui/steam_ipv6_cdn_gui.c \
 		$(pkg-config --cflags --libs libadwaita-1)
 }
 
 package() {
-	if [[ -d "$srcdir/$pkgname" ]]; then
-		cd "$srcdir/$pkgname"
-	else
-		cd "$srcdir/$pkgname-$pkgver"
-	fi
+	cd "$(_srcdir)"
 
 	install -Dm755 steam_ipv6_cdn "$pkgdir/usr/bin/steam_ipv6_cdn"
 	install -Dm755 steam_ipv6_cdn_gui "$pkgdir/usr/bin/steam-ipv6-cdn-gui"

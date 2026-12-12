@@ -1,6 +1,7 @@
 # 构建产物
 /steam_ipv6_cdn
 /steam_ipv6_cdn_gui
+/src/*.o
 /packaging/src/
 /packaging/pkg/
 /packaging/*.pkg.tar.zst

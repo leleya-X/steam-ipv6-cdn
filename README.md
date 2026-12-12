@@ -5,12 +5,24 @@
 ## 结构
 
 ```
-steam_ipv6_cdn.go              CLI + 转发服务（Go，标准库）
+src/
+  main.c        CLI 入口与子命令
+  config.h      常量与域名表声明
+  domains.c     23 个 CDN 域名
+  util.c        日志、格式化、strip_port
+  state.c       会话表与计数器
+  dns.c         AAAA 解析（res_query + TTL 缓存 + 轮询）
+  hosts.c       hosts 标记段读写
+  http.c        HTTP 头解析与重建
+  proxy.c       监听 127.0.0.19:80、转发、Range 续传
+  control.c     control.sock（on/off/status）
+  display.c     状态行
 gui/steam_ipv6_cdn_gui.c       GTK4 / libadwaita 前端
 gui/steam-ipv6-cdn-gui.desktop
 steam-ipv6-cdn.service         systemd unit
 packaging/PKGBUILD             AUR 包定义
 packaging/steam-ipv6-cdn.install
+Makefile
 LICENSE                        MIT
 ```
 
